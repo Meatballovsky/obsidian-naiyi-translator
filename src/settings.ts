@@ -20,6 +20,9 @@ export interface AiEndpointSettings {
 }
 
 export interface TranslatorSettings {
+  hasSeenGuide: boolean;
+  lastSeenAnnouncement: string;
+  hasTranslatedSuccessfully: boolean;
   engine: EngineId;
   sourceLang: string;
   targetLang: string;
@@ -70,6 +73,9 @@ export const DEFAULT_AI_USER_PROMPT = `Translate the following into {{targetLang
 {{input}}`;
 
 export const DEFAULT_SETTINGS: TranslatorSettings = {
+  hasSeenGuide: false,
+  lastSeenAnnouncement: "",
+  hasTranslatedSuccessfully: false,
   engine: "google",
   sourceLang: "auto",
   targetLang: "zh-CN",

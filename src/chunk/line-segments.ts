@@ -7,7 +7,7 @@ const scopes = new Map<HTMLElement, Map<HTMLElement, Projection>>();
 
 export function prepareLineSegments(root: HTMLElement): void {
   let records = scopes.get(root);
-  if (!records) scopes.set(root, records = new Map());
+  if (!records) scopes.set(root, records = new Map<HTMLElement, Projection>());
   for (const paragraph of root.querySelectorAll<HTMLElement>("p")) {
     if (paragraph.closest(".obstr-wrapper,pre,code,.internal-embed")) continue;
     const previous = records.get(paragraph);

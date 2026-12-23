@@ -120,7 +120,7 @@ export class FloatingOrb {
       Math.max(0, top - bounds.top),
       Math.max(0, bounds.height - SIZE)
     );
-    this.root.setCssStyles({ left: `${clampedX}px`, top: `${clampedY}px`, right: "auto" });
+    this.root.setCssStyles({ left: `${clampedX}px`, top: `${clampedY}px`, right: "" });
   }
 
   private snapToEdge(): void {

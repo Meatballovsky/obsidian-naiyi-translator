@@ -1,6 +1,10 @@
 // Minimal stand-in for the Obsidian API module so engine code can be exercised
 // in Node; requestUrl is mapped onto global fetch.
-export function getLanguage(): string { return "en"; }
+let language = "en";
+export function getLanguage(): string { return language; }
+export function setTestLanguage(value: string): void { language = value; }
+export const Platform = { isMobile: false, isMacOS: false };
+export function setIcon(el: HTMLElement, icon: string): void { el.dataset.icon = icon; }
 
 export function sanitizeHTMLToDom(html: string): DocumentFragment {
   const parsed = new window.DOMParser().parseFromString(html, "text/html");
@@ -22,7 +26,26 @@ export class MarkdownView {}
 export class PluginSettingTab {}
 export class Setting {}
 export class App {}
-export class Notice { constructor(..._args: unknown[]) {} }
+export class Modal {
+  modalEl = document.createElement("div");
+  titleEl = this.modalEl.createDiv();
+  contentEl = this.modalEl.createDiv();
+  constructor(public app: App) {}
+  setTitle(title: string) { this.titleEl.textContent = title; return this; }
+  onOpen() {}
+  onClose() {}
+  open() { document.body.append(this.modalEl); this.onOpen(); }
+  close() { this.modalEl.remove(); this.onClose(); }
+}
+export class Notice {
+  containerEl = document.createElement("div");
+  constructor(message: string | DocumentFragment) {
+    this.containerEl.className = "notice";
+    this.containerEl.append(message);
+    document.body.append(this.containerEl);
+  }
+  hide() { this.containerEl.remove(); }
+}
 export const MarkdownRenderer = { render: async () => {} };
 export interface RequestUrlParam {
   url: string;

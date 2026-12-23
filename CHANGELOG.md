@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.12
+
+- Show one localized guide per vault. New installations see the welcome guide, and returning users see the guide with the 0.1.12 highlights.
+- Add an offline changelog alongside the guide in Quick start. Only selected releases trigger an announcement. Remember guide, announcement and first successful translation status in plugin data.
+- Offer a Reading view switch from the guide and the translation command while editing. Switching leaves translation off until the frog or command is used in Reading view.
+- Clarify that optional API keys are stored in plain text in the plugin’s `data.json`. Key storage is unchanged.
+
 ## 0.1.11
 
 - Prefer anonymous Google Web RPC; retain legacy gtx only for protocol/server failures. Do not rotate endpoints on 429, verification pages, cancellation or timeout.

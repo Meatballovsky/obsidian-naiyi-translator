@@ -6,6 +6,8 @@ import { BatchQueue } from "./schedule/batch-queue";
 import { TranslationCache, type CachedEntry } from "./schedule/cache";
 import { Orchestrator } from "./orchestrator";
 import { FloatingOrb } from "./ui/orb";
+import { OnboardingModal, showReadingNotice, type GuidePage } from "./ui/onboarding";
+import { pendingAnnouncement } from "./releases";
 import { clearAllInjected, clearInjected, disposeRenderScopes, refreshInjectedTypography } from "./ui/inject";
 import { listModels, maxItemsPerBatch, translateTexts } from "./engines";
 import { TranslatorSettingTab } from "./settingsTab";
@@ -33,8 +35,12 @@ export default class TranslatorOrbPlugin extends Plugin {
   private attachedRoot: HTMLElement | null = null;
   private attachmentObserver: MutationObserver | null = null;
   private cacheSaveTimer: number | null = null;
+  private guide: OnboardingModal | null = null;
+  private readingNotice: Notice | null = null;
+  private unloaded = false;
 
   async onload(): Promise<void> {
+    this.unloaded = false;
     await this.loadSettings();
     this.register(disposeRenderScopes);
 
@@ -74,9 +80,18 @@ export default class TranslatorOrbPlugin extends Plugin {
         onRunningChange: () => this.orb?.syncRunningState(),
         onProgress: () => undefined,
         onCacheWrite: () => this.scheduleCacheSave(),
+        onTranslationShown: () => {
+          if (this.settings.hasTranslatedSuccessfully) return;
+          this.settings.hasTranslatedSuccessfully = true;
+          // This flag is independent of whether translation caching is enabled.
+          void this.persist().catch(() => { this.settings.hasTranslatedSuccessfully = false; });
+        },
       }
     );
 
+    // Acknowledging an update can be the first write after loading a vault.
+    // Apply its retention policy before restoring and saving its entries.
+    this.cache.setOptions({ maxEntries: this.settings.cacheMaxEntries, ttlDays: this.settings.cacheTtlDays });
     this.cache.hydrate(this.loadedCache);
 
     this.addCommand({
@@ -99,14 +114,26 @@ export default class TranslatorOrbPlugin extends Plugin {
 
     this.addSettingTab(new TranslatorSettingTab(this.app, this));
 
-    this.app.workspace.onLayoutReady(() => this.syncAttachment());
-    this.registerEvent(
-      this.app.workspace.on("active-leaf-change", () => this.syncAttachment())
-    );
+    this.app.workspace.onLayoutReady(() => {
+      if (this.unloaded) return;
+      this.syncAttachment();
+      const update = pendingAnnouncement(this.settings.lastSeenAnnouncement);
+      if (this.settings.hasSeenGuide && !update) return;
+      // A first install gets the welcome guide instead of a second update dialog.
+      this.openGuide(this.settings.hasSeenGuide && update ? update : "guide");
+      this.settings.hasSeenGuide = true;
+      if (update) this.settings.lastSeenAnnouncement = update.version;
+      void this.persist().catch(() => new Notice(t("guideSaveFailed")));
+    });
+    const onNoteChange = () => {
+      this.dismissReadingNotice();
+      this.syncAttachment();
+    };
+    this.registerEvent(this.app.workspace.on("active-leaf-change", onNoteChange));
     this.registerEvent(
       this.app.workspace.on("layout-change", () => this.syncAttachment())
     );
-    this.registerEvent(this.app.workspace.on("file-open", () => this.syncAttachment()));
+    this.registerEvent(this.app.workspace.on("file-open", onNoteChange));
     const refreshTypography = () => {
       for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
         if (!(leaf.view instanceof MarkdownView)) continue;
@@ -116,14 +143,15 @@ export default class TranslatorOrbPlugin extends Plugin {
     };
     this.registerEvent(this.app.workspace.on("css-change", refreshTypography));
     // Light/dark switching can update the body class without re-rendering notes.
+    const workspaceBody = this.app.workspace.containerEl.ownerDocument.body;
     const themeObserver = new MutationObserver(refreshTypography);
-    themeObserver.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    themeObserver.observe(workspaceBody, { attributes: true, attributeFilter: ["class"] });
     this.register(() => themeObserver.disconnect());
 
     // Toggling between Live Preview and reading view does not emit a workspace
     // event; Obsidian's setMode writes data-mode on the view container instead.
     const modeObserver = new MutationObserver(() => this.syncAttachment());
-    modeObserver.observe(document.body, {
+    modeObserver.observe(workspaceBody, {
       attributes: true,
       attributeFilter: ["data-mode"],
       subtree: true,
@@ -133,6 +161,9 @@ export default class TranslatorOrbPlugin extends Plugin {
   }
 
   onunload(): void {
+    this.unloaded = true;
+    this.guide?.close();
+    this.dismissReadingNotice();
     this.attachmentObserver?.disconnect();
     this.orb?.destroy();
     this.orb = null;
@@ -146,6 +177,8 @@ export default class TranslatorOrbPlugin extends Plugin {
   async loadSettings(): Promise<void> {
     const data = (await this.loadData()) as PersistedData | null;
     this.settings = Object.assign({}, DEFAULT_SETTINGS, data?.settings ?? {});
+    // Legacy vaults take the upgrade path, including those with no translations.
+    this.settings.hasSeenGuide = data?.settings?.hasSeenGuide ?? !!(data?.settings || data?.cache);
     this.settings.ai = Object.assign({}, DEFAULT_SETTINGS.ai, data?.settings?.ai ?? {});
     this.loadedCache = data?.cache ?? {};
   }
@@ -153,6 +186,12 @@ export default class TranslatorOrbPlugin extends Plugin {
   private loadedCache: Record<string, CachedEntry> = {};
   /** Filled on demand so the user picks a real model id instead of guessing. */
   availableModels: string[] = [];
+
+  openGuide(page: GuidePage = "guide"): void {
+    if (this.guide || this.unloaded) return;
+    this.guide = new OnboardingModal(this.app, this.settings, page, () => { this.guide = null; });
+    this.guide.open();
+  }
 
   async saveSettings(): Promise<void> {
     this.orchestrator?.applySettings();
@@ -207,6 +246,7 @@ export default class TranslatorOrbPlugin extends Plugin {
    */
   private syncAttachment(): void {
     const view = this.activeReadingView();
+    if (view) this.dismissReadingNotice();
 
     const path = view?.file?.path ?? null;
     if (this.attachedLeaf && (this.attachedLeaf !== view || this.attachedPath !== path)) {
@@ -246,13 +286,20 @@ export default class TranslatorOrbPlugin extends Plugin {
     this.orb.applySettings(this.settings);
   }
 
+  private dismissReadingNotice(): void {
+    this.readingNotice?.hide();
+    this.readingNotice = null;
+  }
+
   private toggleTranslation(): void {
     // Reconcile the view before using the session's state. An orb in a recycled
     // pane must not toggle a session whose root belongs to the previous render.
     this.syncAttachment();
     const view = this.activeReadingView();
     if (!view) {
-      new Notice("Open a note in reading view to translate it.", 3000);
+      this.dismissReadingNotice();
+      const note = this.app.workspace.getActiveViewOfType(MarkdownView);
+      this.readingNotice = note?.file ? showReadingNotice(this.app, note) : new Notice(t("needsNote"));
       return;
     }
     const root = this.readingRoot(view);

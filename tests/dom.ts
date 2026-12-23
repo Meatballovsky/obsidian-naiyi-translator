@@ -3,13 +3,15 @@ import { JSDOM } from "jsdom";
 import { FloatingOrb } from "../src/ui/orb";
 import { Orchestrator } from "../src/orchestrator";
 import { DEFAULT_SETTINGS } from "../src/settings";
+import { pendingAnnouncement, RELEASES } from "../src/releases";
 import { TranslationCache } from "../src/schedule/cache";
 import { TranslateQueue } from "../src/schedule/queue";
 import { BatchQueue } from "../src/schedule/batch-queue";
 import { hashKey } from "../src/utils/hash";
 import { ViewportWatcher } from "../src/schedule/viewport";
 import TranslatorOrbPlugin from "../src/main";
-import { MarkdownView } from "obsidian";
+import { MarkdownView, Platform } from "obsidian";
+import { setTestLanguage } from "./obsidian-stub";
 import { FROG_ORB_SVG } from "../src/ui/icons";
 import {
   collectUnits,
@@ -73,20 +75,32 @@ const { window } = dom;
 Object.assign(globalThis, {
   window,
   document: window.document,
+  createFragment: () => window.document.createDocumentFragment(),
   HTMLElement: window.HTMLElement,
+  MutationObserver: window.MutationObserver,
   Node: window.Node,
   getComputedStyle: window.getComputedStyle.bind(window),
 });
 
 // Minimal implementations of Obsidian's DOM helpers, scoped to this test window.
+for (const prototype of [window.HTMLElement.prototype, window.DocumentFragment.prototype]) {
+  Object.assign(prototype, {
+    createEl(this: HTMLElement, tag: string, options: DomElementInfo = {}) {
+      const child = this.ownerDocument.createElement(tag);
+      if (typeof options.cls === "string") child.className = options.cls;
+      if (options.text) child.append(options.text);
+      for (const [name, value] of Object.entries(options.attr ?? {})) child.setAttribute(name, String(value));
+      this.append(child);
+      return child;
+    },
+    createDiv(this: HTMLElement, options?: DomElementInfo) { return this.createEl("div", options); },
+    createSpan(this: HTMLElement, options?: DomElementInfo) { return this.createEl("span", options); },
+  });
+}
 Object.assign(window.HTMLElement.prototype, {
-  createEl(this: HTMLElement, tag: string) {
-    const child = this.ownerDocument.createElement(tag);
-    this.append(child);
-    return child;
-  },
-  createDiv(this: HTMLElement) { return this.createEl("div"); },
-  createSpan(this: HTMLElement) { return this.createEl("span"); },
+  instanceOf(this: HTMLElement, type: typeof HTMLElement) { return this instanceof type; },
+  addClass(this: HTMLElement, cls: string) { this.classList.add(cls); },
+  empty(this: HTMLElement) { this.replaceChildren(); },
   setCssStyles(this: HTMLElement, styles: Partial<CSSStyleDeclaration>) { Object.assign(this.style, styles); },
   setCssProps(this: HTMLElement, props: Record<string, string>) {
     for (const [name, value] of Object.entries(props)) this.style.setProperty(name, value);
@@ -99,7 +113,287 @@ const root = window.document.querySelector<HTMLElement>(".markdown-preview-view"
 const ORIGINAL_NODE_COUNT = root.querySelectorAll("*").length;
 const texts = () => collectUnits(root).map((unit) => unit.text);
 
+async function guideFixture(data: unknown = null, mode: "source" | "preview" | null = "source") {
+  const contentEl = document.body.createDiv();
+  const initial = { type: "markdown", pinned: true, state: { file: "note.md", mode, source: false } };
+  let state = initial;
+  const leaf = {
+    getViewState: () => state,
+    setViewState: async (next: typeof state) => {
+      state = next;
+      contentEl.dataset.mode = next.state.mode!;
+    },
+  };
+  const view = { contentEl, leaf, file: { path: "note.md" }, getMode: () => state.state.mode };
+  let ready!: () => void;
+  const workspace = {
+    containerEl: document.body,
+    onLayoutReady: (fn: () => void) => { ready = fn; },
+    on: () => {},
+    getActiveViewOfType: () => mode ? view : null,
+    getLeavesOfType: () => [],
+  };
+  const plugin = new TranslatorOrbPlugin() as any;
+  const saves: any[] = [];
+  const commands = new Map<string, () => void>();
+  Object.assign(plugin, {
+    app: { workspace },
+    manifest: { version: "0.1.12" },
+    registerEvent: () => {},
+    addSettingTab: () => {},
+    addCommand: (command: { id: string; callback: () => void }) => commands.set(command.id, command.callback),
+    loadData: async () => data,
+    saveData: async (payload: unknown) => { saves.push(structuredClone(payload)); },
+  });
+  await plugin.onload();
+  return {
+    plugin, ready, saves, view, initial,
+    toggle: commands.get("toggle-page-translation")!,
+    dispose() {
+      plugin.onunload();
+      plugin.unload();
+      contentEl.remove();
+      document.querySelectorAll(".notice").forEach((el) => el.remove());
+    },
+  };
+}
+
 async function main(): Promise<void> {
+  await test("first run waits for the layout and remembers dismissal, with manual replay", async () => {
+    const first = await guideFixture();
+    try {
+      assert.equal(document.querySelector(".obstr-guide"), null);
+      first.ready();
+      first.plugin.openGuide();
+      assert.equal(document.querySelectorAll(".obstr-guide").length, 1);
+      assert.equal(document.querySelector(".obstr-release"), null, "no second announcement on install");
+      assert.equal(document.querySelector(".obstr-guide kbd")?.textContent, "Ctrl + E");
+      document.querySelector<HTMLButtonElement>(".obstr-guide button:not(.mod-cta)")!.click();
+      assert.equal(first.view.getMode(), "source");
+      assert.equal(first.saves.length, 1);
+      assert.equal(first.saves[0].settings.hasSeenGuide, true);
+      assert.equal(first.saves[0].settings.lastSeenAnnouncement, "0.1.12");
+      assert.equal(first.saves[0].settings.hasTranslatedSuccessfully, false);
+    } finally { first.dispose(); }
+    const next = await guideFixture(first.saves[0]);
+    try {
+      next.ready();
+      assert.equal(document.querySelector(".obstr-guide"), null);
+      next.plugin.openGuide();
+      assert.ok(document.querySelector(".obstr-guide"));
+      assert.equal(next.saves.length, 0);
+    } finally { next.dispose(); }
+    assert.equal(document.querySelector(".obstr-guide"), null);
+  });
+
+  await test("upgrade includes one release summary and preserves existing settings and cache", async () => {
+    const cache = { entry: { translation: "译文", updatedAt: Date.now() - 10 * 86400000 } };
+    const fixture = await guideFixture({
+      settings: { engine: "microsoft", showOrb: false, cacheTtlDays: 30 }, cache,
+    }, "preview");
+    try {
+      fixture.ready();
+      const modal = document.querySelector(".obstr-guide")!;
+      assert.match(modal.textContent!, /v0\.1\.12/);
+      assert.equal(modal.querySelectorAll(".obstr-release li").length, 3);
+      assert.match(modal.textContent!, /Toggle translation layer/);
+      assert.match(modal.textContent!, /already in Reading view/);
+      assert.equal(modal.querySelector("kbd"), null);
+      assert.equal(modal.querySelectorAll("button").length, 1);
+      assert.equal(fixture.saves.length, 1);
+      assert.equal(fixture.saves[0].settings.lastSeenAnnouncement, "0.1.12");
+      assert.deepEqual(fixture.saves[0].cache, cache);
+      assert.equal(fixture.saves[0].settings.engine, "microsoft");
+      assert.equal(fixture.saves[0].settings.showOrb, false);
+    } finally { fixture.dispose(); }
+    const patch = await guideFixture(fixture.saves[0]);
+    try {
+      patch.plugin.manifest.version = "0.1.13";
+      patch.ready();
+      assert.equal(document.querySelector(".obstr-guide"), null);
+      assert.equal(patch.saves.length, 0);
+    } finally { patch.dispose(); }
+  });
+
+  await test("users with only settings can switch views directly from the upgrade guide", async () => {
+    const fixture = await guideFixture({ settings: { hasSeenGuide: true }, cache: {} });
+    try {
+      fixture.ready();
+      document.querySelector<HTMLButtonElement>(".obstr-guide .mod-cta")!.click();
+      await Promise.resolve();
+      assert.equal(fixture.view.getMode(), "preview");
+      assert.equal(fixture.saves[0].settings.hasTranslatedSuccessfully, false);
+      assert.equal(fixture.view.contentEl.querySelector(".obstr-orb-ball")?.getAttribute("aria-pressed"), "false");
+      fixture.ready();
+      assert.equal(document.querySelector(".obstr-guide"), null);
+      fixture.plugin.openGuide();
+      assert.equal(document.querySelector(".obstr-release"), null);
+    } finally { fixture.dispose(); }
+  });
+
+  await test("changelog can be opened locally without changing announcement history", async () => {
+    const fixture = await guideFixture({ settings: { lastSeenAnnouncement: "0.1.12" } });
+    try {
+      fixture.ready();
+      for (const [lang, label] of [["zh", "更新日志"], ["zh-TW", "更新日誌"], ["en", "Changelog"]]) {
+        setTestLanguage(lang);
+        fixture.plugin.openGuide("changelog");
+        const modal = document.querySelector(".obstr-guide")!;
+        assert.ok(modal.textContent!.includes(label));
+        const versions = Array.from(modal.querySelectorAll(".obstr-release strong"), (el) => el.textContent);
+        assert.deepEqual(versions, RELEASES.map((r) => `v${r.version}`));
+        modal.querySelector<HTMLButtonElement>("button.mod-cta")!.click();
+      }
+      assert.equal(fixture.saves.length, 0);
+    } finally {
+      setTestLanguage("en");
+      fixture.dispose();
+    }
+  });
+
+  await test("only marked announcements trigger and newer records survive a downgrade", async () => {
+    assert.equal(pendingAnnouncement("0.1.9")?.version, "0.1.12");
+    assert.equal(pendingAnnouncement("0.1.12"), undefined);
+    assert.equal(pendingAnnouncement("0.2.0"), undefined);
+    const fixture = await guideFixture({ settings: { lastSeenAnnouncement: "0.1.12" } });
+    try {
+      RELEASES.unshift({ version: "0.2.0", changes: ["changeGuide"], announcement: "summary" });
+      fixture.ready();
+      assert.equal(document.querySelector(".obstr-guide-steps"), null);
+      assert.equal(document.querySelectorAll(".obstr-release").length, 1);
+      assert.equal(fixture.saves[0].settings.lastSeenAnnouncement, "0.2.0");
+      document.querySelector<HTMLButtonElement>(".obstr-guide button:not(.mod-cta)")!.click();
+      assert.ok(document.querySelector(".obstr-changelog"));
+    } finally {
+      RELEASES.shift();
+      fixture.dispose();
+    }
+  });
+
+  await test("one successful render is remembered even with caching off, but empty or echoed results do not count", async () => {
+    const fixture = await guideFixture({ settings: {
+      lastSeenAnnouncement: "0.1.12", enableCache: false, renderMarkdown: false,
+    } }, "preview");
+    try {
+      fixture.ready();
+      const source = fixture.view.contentEl.createEl("p", { text: "Original" });
+      const session = fixture.plugin.orchestrator;
+      session.paint(source, "Original", "Original");
+      session.paint(source, "Original", "");
+      assert.equal(fixture.saves.length, 0);
+      session.paint(source, "Original", "原文");
+      session.paint(source, "Original", "原文");
+      assert.equal(fixture.saves.length, 1);
+      assert.equal(fixture.saves[0].settings.hasTranslatedSuccessfully, true);
+      assert.deepEqual(fixture.saves[0].cache, {});
+    } finally { fixture.dispose(); }
+  });
+
+  await test("a cancelled Markdown render does not mark translation as successful", async () => {
+    const fixture = await guideFixture({ settings: { lastSeenAnnouncement: "0.1.12" } }, "preview");
+    try {
+      fixture.ready();
+      const source = fixture.view.contentEl.createEl("p", { text: "Original" });
+      let finish!: () => void;
+      const session = fixture.plugin.orchestrator;
+      session.render = (el: HTMLElement, text: string) => {
+        el.textContent = text;
+        return new Promise<void>((resolve) => { finish = resolve; });
+      };
+      session.paint(source, "Original", "译文");
+      dropUnit(source);
+      finish();
+      await Promise.resolve();
+      assert.equal(fixture.plugin.settings.hasTranslatedSuccessfully, false);
+      assert.equal(fixture.saves.length, 0);
+    } finally { fixture.dispose(); }
+  });
+
+  await test("welcome and command actions switch only the view, leaving translation off", async () => {
+    for (const firstRun of [true, false]) {
+      const fixture = await guideFixture(firstRun ? null : { settings: { lastSeenAnnouncement: "0.1.12" } });
+      try {
+        setTestLanguage("zh");
+        Platform.isMacOS = true;
+        fixture.ready();
+        if (firstRun) {
+          assert.equal(document.querySelector(".obstr-guide kbd")?.textContent, "⌘ + E");
+        } else {
+          fixture.toggle();
+          fixture.toggle();
+          assert.equal(document.querySelectorAll(".obstr-reading-notice").length, 1);
+        }
+        const button = document.querySelector<HTMLButtonElement>(".obstr-guide .mod-cta, .obstr-reading-notice button")!;
+        assert.equal(button.textContent, "切换至阅读视图");
+        button.click();
+        await Promise.resolve();
+        const { initial, view } = fixture;
+        assert.deepEqual(view.leaf.getViewState(), { ...initial, state: { ...initial.state, mode: "preview" } });
+        assert.equal(view.contentEl.querySelector(".obstr-orb-ball")?.getAttribute("aria-pressed"), "false");
+        assert.equal(document.querySelector(".obstr-guide, .obstr-reading-notice"), null);
+      } finally {
+        Platform.isMacOS = false;
+        setTestLanguage("en");
+        fixture.dispose();
+      }
+    }
+  });
+
+  await test("mobile guide without a note gives touch instructions and no switch action", async () => {
+    const fixture = await guideFixture(null, null);
+    try {
+      setTestLanguage("zh-TW");
+      Platform.isMobile = true;
+      fixture.ready();
+      const modal = document.querySelector(".obstr-guide")!;
+      assert.match(modal.textContent!, /輕觸筆記頂端的書本圖示/);
+      assert.equal(modal.querySelector("kbd"), null);
+      assert.equal(modal.querySelector("button")?.textContent, "我知道了");
+      modal.querySelector("button")!.click();
+      fixture.toggle();
+      assert.match(document.querySelector(".notice")!.textContent!, /請先開啟/);
+      assert.equal(document.querySelector(".notice button"), null);
+    } finally {
+      Platform.isMobile = false;
+      setTestLanguage("en");
+      fixture.dispose();
+    }
+  });
+
+  await test("stale reading prompts cannot switch a different note in the same tab", async () => {
+    const fixture = await guideFixture({ settings: { lastSeenAnnouncement: "0.1.12" } });
+    try {
+      fixture.ready();
+      fixture.toggle();
+      fixture.view.file = { path: "other.md" };
+      document.querySelector<HTMLButtonElement>(".obstr-reading-notice button")!.click();
+      assert.equal(fixture.view.getMode(), "source");
+    } finally { fixture.dispose(); }
+  });
+
+  await test("a failed view switch leaves editing active and explains the manual alternative", async () => {
+    const fixture = await guideFixture({ settings: { orbPosition: "left-middle" } });
+    try {
+      fixture.ready();
+      fixture.plugin.openGuide();
+      assert.match(document.querySelector(".obstr-guide")!.textContent!, /frog on the left/);
+      fixture.view.leaf.setViewState = async () => { throw new Error("closed pane"); };
+      document.querySelector<HTMLButtonElement>(".obstr-guide .mod-cta")!.click();
+      await Promise.resolve();
+      assert.equal(fixture.view.getMode(), "source");
+      assert.match(document.querySelector(".notice")!.textContent!, /book icon/);
+      assert.equal(fixture.view.contentEl.querySelector(".obstr-orb"), null);
+    } finally { fixture.dispose(); }
+  });
+
+  await test("unloading before layout ready suppresses the welcome modal", async () => {
+    const fixture = await guideFixture();
+    fixture.dispose();
+    fixture.ready();
+    assert.equal(document.querySelector(".obstr-guide"), null);
+    assert.equal(fixture.saves.length, 0);
+  });
+
   await test("Obsidian br-separated paragraphs translate line by line and restore exact nodes", () => {
     const pane = document.createElement("div");
     pane.innerHTML = '<p>First source line.<br>Second source line.<br>Third source line.</p><p>A naturally wrapped long paragraph remains one unit.</p>';
@@ -668,6 +962,7 @@ async function main(): Promise<void> {
     assert.equal(clicks, 0);
     assert.equal(saves, 1);
     assert.equal(settings.orbCustomX, 12, "position must be relative to pane");
+    assert.equal(root.style.right, "", "dragging clears the previous right dock");
     pointer("pointerdown", 110, 60); pointer("pointermove", 113, 63); pointer("pointerup", 113, 63); click();
     assert.equal(clicks, 1);
     pointer("pointerdown", 110, 60); pointer("pointercancel", 110, 60);

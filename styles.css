@@ -237,6 +237,181 @@
   margin: 0;
 }
 
+/* ---------- getting started ---------- */
+
+.modal.obstr-guide {
+  --dialog-width: 30rem;
+}
+
+.obstr-quick-start .setting-item-control {
+  flex-wrap: wrap;
+}
+
+.is-phone .obstr-quick-start {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--size-4-3);
+}
+
+.is-phone .obstr-quick-start .setting-item-control button {
+  flex: 1;
+}
+
+.obstr-release {
+  font-size: var(--font-ui-small);
+  line-height: 1.55;
+}
+
+.obstr-release strong {
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.obstr-release ul {
+  margin: var(--size-4-1) 0 0;
+  padding-inline-start: 1.3em;
+  color: var(--text-muted);
+}
+
+.obstr-guide-steps + .obstr-release {
+  border-top: 1px solid var(--background-modifier-border);
+  padding-top: var(--size-4-3);
+  margin-bottom: var(--size-4-3);
+}
+
+.obstr-changelog .obstr-release {
+  display: grid;
+  grid-template-columns: 4.5em 1fr;
+  gap: var(--size-4-2);
+  padding-block: var(--size-4-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.obstr-changelog .obstr-release + .obstr-release {
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.obstr-changelog .obstr-release ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.obstr-changelog li + li {
+  margin-top: var(--size-4-1);
+}
+
+.obstr-guide-intro {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-4);
+  padding: var(--size-4-4);
+  background: var(--background-secondary);
+  border-radius: var(--radius-m);
+  line-height: 1.45;
+}
+
+.obstr-guide-intro strong {
+  font-weight: var(--font-semibold);
+}
+
+.obstr-guide-intro .obstr-guide-detail {
+  text-wrap: balance;
+}
+
+.obstr-guide-steps {
+  display: grid;
+  gap: var(--size-4-4);
+  list-style: none;
+  margin: var(--size-4-5) 0;
+  padding: 0 var(--size-4-2);
+}
+
+.obstr-guide-steps > li {
+  display: grid;
+  grid-template-columns: 2rem 1fr;
+  gap: var(--size-4-3);
+  line-height: 1.45;
+}
+
+.obstr-guide-symbol {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 1.45em;
+  color: var(--text-muted);
+}
+
+.obstr-guide-symbol svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.obstr-guide-symbol svg:not(.svg-icon) {
+  width: 1.875rem;
+  height: 1.875rem;
+}
+
+.obstr-guide-label {
+  font-weight: var(--font-medium);
+}
+
+.obstr-guide-detail,
+.obstr-guide-privacy {
+  margin-top: var(--size-2-1);
+  font-size: var(--font-ui-small);
+  line-height: 1.5;
+  color: var(--text-muted);
+  text-wrap: pretty;
+}
+
+.obstr-guide-detail kbd {
+  margin-inline-start: var(--size-4-1);
+  white-space: nowrap;
+}
+
+.obstr-guide-privacy {
+  border-top: 1px solid var(--background-modifier-border);
+  margin-bottom: 0;
+  padding-top: var(--size-4-3);
+}
+
+.obstr-reading-notice {
+  display: grid;
+  justify-items: start;
+  gap: var(--size-4-2);
+}
+
+.is-phone .obstr-guide-intro {
+  padding: var(--size-4-3);
+  gap: var(--size-4-3);
+}
+
+.is-phone .obstr-guide-intro .obstr-settings-hero-logo {
+  width: 44px;
+  height: 44px;
+}
+
+@media (max-height: 640px) {
+  .obstr-guide-steps {
+    margin-block: var(--size-4-3);
+    gap: var(--size-4-3);
+    padding-inline: 0;
+  }
+
+  .obstr-guide-intro {
+    padding: var(--size-4-3);
+  }
+
+  .obstr-guide-privacy {
+    padding-top: var(--size-4-2);
+  }
+
+  .is-phone .obstr-guide .modal-content {
+    padding-block: var(--size-4-1);
+  }
+}
+
 /* Explicit Obsidian line breaks become independent source anchors while on. */
 .obstr-source-line { display: block; }
 .obstr-source-line:empty { min-height: 1em; }

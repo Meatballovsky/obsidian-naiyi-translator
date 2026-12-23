@@ -28,11 +28,15 @@ Naiyi Translate adds translations beneath the original text in Reading View with
 
 ### Installation
 
-Requires Obsidian 1.8.7 or later. While community-directory review is pending, install with **BRAT** by adding `Meatballovsky/obsidian-naiyi-translator`, then enable **Naiyi Translate** under Community plugins.
+Requires Obsidian 1.8.7 or later. In **Settings → Community plugins → Browse**, search for [Naiyi Translate](https://community.obsidian.md/plugins/naiyi-translate), then install and enable it.
 
 For manual installation, download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/Meatballovsky/obsidian-naiyi-translator/releases/latest). Copy them into `<vault>/.obsidian/plugins/naiyi-translate/`, reload the app, and enable the plugin under Community plugins.
 
 ### Usage
+
+New installations show a welcome guide. Existing vaults get the guide with a short summary the first time they load 0.1.12. Routine fixes stay silent. You can reopen the guide and browse the offline changelog under **Settings → Naiyi Translate → Quick start**.
+
+The frog stays hidden in Live Preview and Source mode. Use the book icon or the default shortcut (`Ctrl+E` on Windows/Linux, `Cmd+E` on macOS) to switch to Reading view. Running **Toggle translation layer** while editing also offers a switch button. Switching views alone never starts translation.
 
 1. Open the plugin settings and choose a translation engine and target language. For an OpenAI-compatible engine, configure its endpoint, model, and API key when required.
 2. Open an English or other foreign-language note in **Reading View**.
@@ -40,6 +44,8 @@ For manual installation, download `main.js`, `manifest.json`, and `styles.css` f
 4. Click it again to remove translations and cancel pending work. The command palette also provides **Toggle translation layer**.
 
 The frog has no secondary menu or selection-translation action. Notes remain unchanged on disk. Online engines send text to their providers; a locally hosted model keeps translation requests on your own machine.
+
+If you enter an API key, the plugin stores it in plain text in its `data.json` file in the vault. Keep that file private when sharing or syncing the vault.
 
 Translation requests obey both an in-flight concurrency limit and a launch-rate limit, including retries and batch fallbacks. Common code, formulas, link destinations, and hard line breaks are protected and checked before results enter the cache. Long non-Chinese output for a Chinese target is flagged conservatively; this is a basic validation check, not a translation-quality guarantee. Enable Markdown rendering to display restored inline code as formatting. Inline links remain clickable in plain-text mode.
 
@@ -81,6 +87,8 @@ PDF、学术论文、抓取网页与 DOCX 经过清洗后，常以 Markdown 存�
 
 ### 3. 本地优先与隐私安全：与 Local LLM 深度契合
 
+如果填写了 API 密钥，插件会将它明文保存在当前笔记库的插件文件 `data.json` 中。共享或同步笔记库时，请保护好这个文件。
+
 * **直连 Node 网络栈**：请求通过 Obsidian 的 `requestUrl` 发出，不受阅读视图渲染进程的 CORS 与私有网络预检限制。
 * **内网无缝直连**：本地运行的 Ollama、OMLX、LM Studio、vLLM 等服务监听 `127.0.0.1` 即可直接通讯，无需将端口暴露至局域网，使用本机模型端点时，待译内容留在本机；选择 Google、Microsoft、Bilibili 或云端 AI 时，待译内容会发送至对应服务。
 
@@ -118,7 +126,9 @@ PDF、学术论文、抓取网页与 DOCX 经过清洗后，常以 Markdown 存�
 
 ### 安装方式
 
-#### 推荐：通过 BRAT 插件一键安装（适用于测试与持续更新）
+在 Obsidian 的 **设置 → 第三方插件 → 浏览** 中搜索 [Naiyi Translate](https://community.obsidian.md/plugins/naiyi-translate)，安装并启用即可。需要 Obsidian 1.8.7 或更高版本。
+
+#### 通过 BRAT 安装测试版本
 
 1. 在 Obsidian 中安装 **BRAT (Beta Reviewer's Auto-update Tester)** 插件。
 2. 进入 BRAT 设置，点击 **Add Beta plugin**。
@@ -131,6 +141,12 @@ PDF、学术论文、抓取网页与 DOCX 经过清洗后，常以 Markdown 存�
 3. 在 Obsidian 设置中启用即可。
 
 ### 使用指南
+
+首次启用时会显示欢迎指南。已有插件设置或缓存的笔记库首次加载 0.1.12 时，会看到一次附有更新摘要的使用指南。日常修复版本静默更新，重要功能单独提示。随时可在 **设置 → Naiyi Translate → 快速入门** 中重看指南和离线更新日志。
+
+插件在当前笔记库的插件数据中记录是否看过指南、最近看到的公告版本和是否成功显示过译文。这些状态不会上报。
+
+**找不到青蛙？** 实时预览和源码模式都属于编辑视图。点击笔记顶部的书本图标，或使用默认快捷键 `Ctrl+E`（macOS 为 `⌘+E`）切换到阅读视图。在编辑视图中运行「开关当前笔记翻译层」也会提供切换按钮。仅切换视图不会启动翻译。
 
 1. 前往 **Obsidian 设置 → 第三方插件**，启用 **Naiyi Translate**。
 2. 打开任意外文笔记切换至 **阅读视图**，右侧边缘将出现交互悬浮球（支持拖拽吸附边缘）。

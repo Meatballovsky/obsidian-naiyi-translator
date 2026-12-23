@@ -741,6 +741,8 @@ async function main(): Promise<void> {
     assert.equal(readMeta(httpError(401)).kind, "access-denied");
     assert.equal(readMeta(new Error("fetch failed")).kind, "network");
     assert.equal(readMeta(new Error("Request timed out")).kind, "timeout");
+    assert.equal(readMeta({ message: "Too many requests" }).kind, "rate-limit");
+    assert.equal(readMeta({ status: 404 }).message, "");
     assert.equal(readMeta(httpError(503)).kind, "unknown");
   });
 

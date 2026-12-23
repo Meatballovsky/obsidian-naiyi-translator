@@ -18,6 +18,8 @@ export interface InjectOptions {
   style?: string;
   /** Owns wrappers even while Obsidian parks their section outside the live DOM. */
   scope?: HTMLElement;
+  /** Runs only after a live render has replaced the placeholder. */
+  onShown?: () => void;
 }
 
 export type Renderer = (container: HTMLElement, markdown: string, component: Component) => void | Promise<void>;
@@ -95,7 +97,7 @@ export function refreshInjectedTypography(root: HTMLElement): void {
     const parent = wrapper.parentElement;
     const source = parent && (parent.tagName === "TD" || parent.tagName === "TH")
       ? parent : wrapper.previousElementSibling;
-    if (source instanceof HTMLElement && source.hasAttribute(UNIT_ATTRIBUTE)) {
+    if (source?.instanceOf(HTMLElement) && source.hasAttribute(UNIT_ATTRIBUTE)) {
       matchTypography(source, wrapper);
     }
   }
@@ -138,7 +140,7 @@ function renderPlainText(container: HTMLElement, text: string): void {
   for (const match of text.matchAll(markdownLinkPattern())) {
     const target = linkTarget(match[2]);
     // Do not turn executable or unknown URI schemes into active links.
-    const protocolTarget = target.replace(/[\u0000-\u0020\u007f]/g, "");
+    const protocolTarget = target.replace(/[\p{Cc} ]/gu, "");
     if (/^[a-z][a-z\d+.-]*:/i.test(protocolTarget) && !/^(https?:|mailto:|obsidian:)/i.test(protocolTarget)) continue;
     container.append(text.slice(offset, match.index));
     const anchor = container.createEl("a");
@@ -152,7 +154,7 @@ function renderPlainText(container: HTMLElement, text: string): void {
       anchor.className = "internal-link";
       anchor.setAttribute("data-href", target);
     }
-    offset = match.index! + match[0].length;
+    offset = match.index + match[0].length;
   }
   container.append(text.slice(offset));
 }
@@ -205,7 +207,7 @@ export function inject(
   }
   if (options.scope) {
     let wrappers = scopedWrappers.get(options.scope);
-    if (!wrappers) scopedWrappers.set(options.scope, wrappers = new Map());
+    if (!wrappers) scopedWrappers.set(options.scope, wrappers = new Map<HTMLElement, HTMLElement>());
     wrappers.set(wrapper, el);
   }
   el.setAttribute(UNIT_ATTRIBUTE, options.state);
@@ -245,6 +247,7 @@ export function inject(
     if (renderVersions.get(body) !== version) return;
     if (style === "card") shadeText(content);
     body.replaceChildren(...Array.from(content.childNodes));
+    if (options.onShown && body.isConnected && body.textContent?.trim()) options.onShown();
   };
   if (options.renderMarkdown) {
     const component = createRenderScope(body);

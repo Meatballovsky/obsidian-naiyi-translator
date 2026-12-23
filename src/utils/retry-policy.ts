@@ -85,7 +85,10 @@ export function readMeta(error: unknown): RequestErrorMeta {
   const statusCode = normalizeStatusCode(
     (error as { status?: unknown } | undefined)?.status
   );
-  const message = error instanceof Error ? error.message : String(error ?? "");
+  const rawMessage = typeof error === "object" && error !== null
+    ? ("message" in error ? error.message : "")
+    : error;
+  const message = typeof rawMessage === "string" || typeof rawMessage === "number" ? String(rawMessage) : "";
   return { kind: inferKind(statusCode, message), statusCode, message };
 }
 

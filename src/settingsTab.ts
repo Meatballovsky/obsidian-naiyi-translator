@@ -3,6 +3,7 @@ import { App, sanitizeHTMLToDom, Notice, PluginSettingTab, Setting } from "obsid
 import type { EngineId, OrbPosition, TranslationStyle } from "./settings";
 import type TranslatorOrbPlugin from "./main";
 import { FULL_LOGO_SVG } from "./ui/icons";
+import { guideSummary } from "./ui/onboarding";
 import { t, type TranslationKey } from "./i18n";
 
 const LANGUAGES: [string, string][] = [
@@ -73,6 +74,13 @@ export class TranslatorSettingTab extends PluginSettingTab {
     const textEl = heroEl.createDiv({ cls: "obstr-settings-hero-text" });
     new Setting(textEl).setName(t("pluginTitle")).setHeading().settingEl.addClass("obstr-settings-hero-title");
     textEl.createEl("p", { text: t("pluginSubtitle"), cls: "obstr-settings-hero-subtitle" });
+
+    const quickStart = new Setting(containerEl)
+      .setName(t("quickStart"))
+      .setDesc(guideSummary(settings.showOrb))
+      .addButton((button) => button.setButtonText(t("viewGuide")).onClick(() => this.plugin.openGuide()))
+      .addButton((button) => button.setButtonText(t("changelog")).onClick(() => this.plugin.openGuide("changelog")));
+    quickStart.settingEl.addClass("obstr-quick-start");
 
     const commit = () => this.debouncedSave();
 
@@ -378,6 +386,7 @@ export class TranslatorSettingTab extends PluginSettingTab {
       .addToggle((toggle) =>
         toggle.setValue(settings.showOrb).onChange(async (value) => {
           settings.showOrb = value;
+          quickStart.setDesc(guideSummary(value));
           commit();
         })
       );

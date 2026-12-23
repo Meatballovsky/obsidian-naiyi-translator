@@ -21,6 +21,7 @@ export interface OrchestratorEvents {
   onProgress: (done: number, total: number) => void;
   /** Fired after a cache write so the plugin can debounce persistence. */
   onCacheWrite: () => void;
+  onTranslationShown?: () => void;
 }
 
 type UnitStatus = "pending" | "done" | "skipped";
@@ -243,6 +244,7 @@ export class Orchestrator {
         renderMarkdown: settings.renderMarkdown,
         style: settings.translationStyle,
         scope: this.root ?? undefined,
+        onShown: settings.hasTranslatedSuccessfully ? undefined : this.events.onTranslationShown,
       },
       this.render
     );
